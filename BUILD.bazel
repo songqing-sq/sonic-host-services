@@ -1,0 +1,111 @@
+load("@aspect_rules_py//py:defs.bzl", "py_library")
+load("@bazel_skylib//rules:write_file.bzl", "write_file")
+load("@rules_python//python:packaging.bzl", "py_wheel")
+load("@tar.bzl", "tar")
+
+package(default_visibility = ["//visibility:public"])
+
+# rules/sonic-host-services.mk pins version 1.0 (setup.py `version`).
+VERSION = "1.0"
+
+# setup.py: packages=['host_modules', 'utils']. Neither has __init__.py —
+# they're implicit namespace packages. glob still catches the .py files.
+_HOST_MODULES_SRCS = glob(["host_modules/*.py"])
+_UTILS_SRCS = glob(["utils/*.py"])
+
+# setup.py scripts=[...] (11 scripts + `console-monitor` shell script).
+_SCRIPTS = [
+    "scripts/caclmgrd",
+    "scripts/hostcfgd",
+    "scripts/featured",
+    "scripts/aaastatsd",
+    "scripts/procdockerstatsd",
+    "scripts/determine-reboot-cause",
+    "scripts/process-reboot-cause",
+    "scripts/gnoi_shutdown_daemon.py",
+    "scripts/sonic-host-server",
+    "scripts/ldap.py",
+    "scripts/console-monitor",
+]
+
+py_library(
+    name = "sources",
+    srcs = _HOST_MODULES_SRCS + _UTILS_SRCS,
+    imports = ["."],
+    visibility = ["//visibility:public"],
+)
+
+# bdist_wheel emits top_level.txt.
+write_file(
+    name = "top_level_txt",
+    out = "top_level.txt",
+    content = [
+        "host_modules",
+        "utils",
+        "",
+    ],
+)
+
+# Wheel artifact: sonic_host_services-1.0-py3-none-any.whl
+py_wheel(
+    name = "wheel",
+    distribution = "sonic-host-services",
+    version = VERSION,
+    author = "SONiC Team",
+    author_email = "linuxnetdev@microsoft.com",
+    summary = "Python services which run in the SONiC host OS",
+    homepage = "https://github.com/Azure/sonic-buildimage",
+    license = "Apache 2.0",
+    classifiers = [
+        "Development Status :: 3 - Alpha",
+        "Environment :: Console",
+        "Intended Audience :: Developers",
+        "Intended Audience :: Information Technology",
+        "Intended Audience :: System Administrators",
+        "License :: OSI Approved :: Apache Software License",
+        "Natural Language :: English",
+        "Operating System :: POSIX :: Linux",
+        "Programming Language :: Python :: 3.7",
+        "Topic :: System",
+    ],
+    # setup.py install_requires + sonic_dependencies
+    requires = [
+        "dbus-python",
+        "systemd-python",
+        "Jinja2>=2.10",
+        "PyGObject",
+        "pycairo==1.26.1",
+        "psutil",
+        "sonic-py-common",
+        "sonic-utilities",
+    ],
+    # setup.py scripts=[...] -> wheel <name>.data/scripts/<script>
+    data_files = dict(
+        [(s, "scripts/" + s[len("scripts/"):]) for s in _SCRIPTS],
+    ),
+    extra_distinfo_files = {
+        ":top_level_txt": "top_level.txt",
+    },
+    deps = [":sources"],
+    visibility = ["//visibility:public"],
+)
+
+# Install tar layer (OCI image consumer).
+tar(
+    name = "install",
+    srcs = _HOST_MODULES_SRCS + _UTILS_SRCS + _SCRIPTS,
+    mtree = [
+        "./usr/lib/python3/dist-packages/host_modules/" + f.replace("host_modules/", "") +
+        " uid=0 gid=0 mode=0644 type=file content=$(location " + f + ")"
+        for f in _HOST_MODULES_SRCS
+    ] + [
+        "./usr/lib/python3/dist-packages/utils/" + f.replace("utils/", "") +
+        " uid=0 gid=0 mode=0644 type=file content=$(location " + f + ")"
+        for f in _UTILS_SRCS
+    ] + [
+        "./usr/local/bin/" + s.replace("scripts/", "") +
+        " uid=0 gid=0 mode=0755 type=file content=$(location " + s + ")"
+        for s in _SCRIPTS
+    ],
+    visibility = ["//visibility:public"],
+)
