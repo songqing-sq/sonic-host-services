@@ -3,10 +3,79 @@ module(
     version = "1.0",
 )
 
-# The wheel itself is pure Python (no cc, no apt, no patches);
+# The Python wheel itself is pure Python (no cc, no apt, no patches);
 # sonic-host-services-data packages its static units/templates via sonic_deb.
 bazel_dep(name = "rules_python", version = "1.7.0")
 bazel_dep(name = "aspect_rules_py", version = "1.11.7")
 bazel_dep(name = "tar.bzl", version = "0.8.1")
 bazel_dep(name = "bazel_skylib", version = "1.9.0")
 bazel_dep(name = "sonic-build-infra", version = "0.0.0", repo_name = "sonic_build_infra")
+
+# crates/procdockerstatsd-rs is a Rust daemon shipped in the separate
+# sonic-host-services-rs deb.
+bazel_dep(name = "rules_rust", version = "0.61.0")
+bazel_dep(name = "rules_cc", version = "0.2.16")
+bazel_dep(name = "platforms", version = "1.1.0")
+bazel_dep(name = "sonic-swss-common", version = "1.0.0")
+
+# Cargo.toml pulls swss-common from git; the Bazel graph substitutes the in-tree
+# @sonic-swss-common//crates/swss-common target so nothing is fetched at build
+# time.
+#
+# from_specs mode enumerates only the crates.io deps (which is what lets us skip
+# the git dep) and removes the Cargo.lock sync requirement. Versions mirror
+# Cargo.toml [workspace.dependencies].
+crate = use_extension("@rules_rust//crate_universe:extension.bzl", "crate")
+crate.spec(
+    package = "sysinfo",
+    version = "0.35.0",
+)
+crate.spec(
+    package = "regex",
+    version = "1.10",
+)
+crate.spec(
+    package = "chrono",
+    version = "0.4",
+)
+crate.spec(
+    package = "daemonize",
+    version = "0.5",
+)
+crate.spec(
+    package = "libc",
+    version = "0.2",
+)
+crate.spec(
+    package = "psutil",
+    version = "3.2.2",
+)
+crate.spec(
+    package = "procfs",
+    version = "0.17",
+)
+crate.spec(
+    features = ["log"],
+    package = "tracing",
+    version = "0.1",
+)
+crate.spec(
+    features = ["env-filter"],
+    package = "tracing-subscriber",
+    version = "0.3",
+)
+crate.spec(
+    package = "syslog-tracing",
+    version = "0.3",
+)
+crate.spec(
+    features = ["derive"],
+    package = "serde",
+    version = "1.0",
+)
+crate.spec(
+    package = "serde_json",
+    version = "1.0",
+)
+crate.from_specs(name = "host_services_rs_crates")
+use_repo(crate, "host_services_rs_crates")

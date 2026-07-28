@@ -1,6 +1,7 @@
 load("@aspect_rules_py//py:defs.bzl", "py_library")
 load("@bazel_skylib//rules:write_file.bzl", "write_file")
 load("@rules_python//python:packaging.bzl", "py_wheel")
+load("@rules_rust//rust:defs.bzl", "rust_binary")
 load("@sonic_build_infra//sonic_deb:sonic_deb.bzl", "sonic_deb")
 load("@tar.bzl", "tar")
 
@@ -174,4 +175,59 @@ sonic_deb(
     priority = "optional",
     section = "misc",
     version = "1.0-1",
+)
+
+# === sonic-host-services-rs: the Rust procdockerstatsd daemon ===
+#
+# from_specs mode emits one target per direct dep (no aliases / all_crate_deps
+# generator), so list them explicitly. Mirrors
+# crates/procdockerstatsd-rs/Cargo.toml [dependencies] minus `swss-common`,
+# which is substituted with the in-tree Bazel target.
+rust_binary(
+    name = "procdockerstatsd-rs",
+    srcs = ["crates/procdockerstatsd-rs/src/main.rs"],
+    crate_root = "crates/procdockerstatsd-rs/src/main.rs",
+    edition = "2021",
+    # Rust's default linker mode emits version-stripped `-lX` for every
+    # propagated `.so.N`, which needs unversioned `libX.so` symlinks that
+    # trixie's package split does not reliably provide. cc_common link mode
+    # uses `-l:libX.so.N`, matching cc_binary.
+    experimental_use_cc_common_link = 1,
+    deps = [
+        "@host_services_rs_crates//:chrono",
+        "@host_services_rs_crates//:daemonize",
+        "@host_services_rs_crates//:libc",
+        "@host_services_rs_crates//:procfs",
+        "@host_services_rs_crates//:psutil",
+        "@host_services_rs_crates//:regex",
+        "@host_services_rs_crates//:serde",
+        "@host_services_rs_crates//:serde_json",
+        "@host_services_rs_crates//:syslog-tracing",
+        "@host_services_rs_crates//:sysinfo",
+        "@host_services_rs_crates//:tracing",
+        "@host_services_rs_crates//:tracing-subscriber",
+        "@sonic-swss-common//crates/swss-common:swss_common",
+    ],
+)
+
+sonic_deb(
+    name = "sonic-host-services-rs_1.0.0.deb",
+    package = "sonic-host-services-rs",
+    version = "1.0.0",
+    content = {
+        "/usr/bin:*:0755": [":procdockerstatsd-rs"],
+    },
+    depends = [
+        # Aligned with Make's dpkg-shlibdeps output.
+        "libc6 (>= 2.39)",
+        "libgcc-s1 (>= 4.2)",
+        "libswsscommon (>= 1.0.0)",
+    ],
+    description = "Process and Docker statistics daemon in Rust",
+    maintainer = "SONiC Team <sonic-dev@lists.sonicfoundation.dev>",
+    priority = "optional",
+    section = "net",
+    # dh_strip: main deb carries the stripped binary, debug info goes to
+    # sonic-host-services-rs-dbgsym.
+    gen_dbg = True,
 )
