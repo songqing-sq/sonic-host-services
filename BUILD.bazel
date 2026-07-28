@@ -1,6 +1,7 @@
 load("@aspect_rules_py//py:defs.bzl", "py_library")
 load("@bazel_skylib//rules:write_file.bzl", "write_file")
 load("@rules_python//python:packaging.bzl", "py_wheel")
+load("@sonic_build_infra//sonic_deb:sonic_deb.bzl", "sonic_deb")
 load("@tar.bzl", "tar")
 
 package(default_visibility = ["//visibility:public"])
@@ -108,4 +109,69 @@ tar(
         for s in _SCRIPTS
     ],
     visibility = ["//visibility:public"],
+)
+
+# =============================================================================
+# sonic-host-services-data — the systemd units and PAM/LDAP templates the host
+# services need. Everything is a static file; the units live in the source as
+# debian/sonic-host-services-data.<unit> (the name dh_installsystemd keys off)
+# and install as plain <unit>, so they are copied to their installed names
+# first.
+# =============================================================================
+_HOST_SERVICES_UNITS = [
+    "aaastatsd.service",
+    "aaastatsd.timer",
+    "caclmgrd.service",
+    "console-monitor-dce.service",
+    "console-monitor-dte.service",
+    "console-monitor-proxy@.service",
+    "console-monitor-pty-bridge@.service",
+    "determine-reboot-cause.service",
+    "featured.service",
+    "featured.timer",
+    "gnoi-shutdown.service",
+    "hostcfgd.service",
+    "hostcfgd.timer",
+    "procdockerstatsd.service",
+    "process-reboot-cause.service",
+    "sonic-hostservice.service",
+]
+
+[
+    genrule(
+        name = "hsd_unit_" + u.replace(".", "_").replace("@", "at"),
+        srcs = ["data/debian/sonic-host-services-data." + u],
+        outs = ["hsd_units/" + u],
+        cmd = "cp $< $@",
+    )
+    for u in _HOST_SERVICES_UNITS
+]
+
+sonic_deb(
+    name = "sonic-host-services-data_1.0-1_all.deb",
+    architecture = "all",
+    content = {
+        "/usr/lib/systemd/system:*:0644": [
+            ":hsd_unit_" + u.replace(".", "_").replace("@", "at")
+            for u in _HOST_SERVICES_UNITS
+        ],
+        "/usr/share/sonic/templates:*:0644": [
+            "data/templates/common-auth-sonic.j2",
+            "data/templates/common-password.j2",
+            "data/templates/ldap.conf.j2",
+            "data/templates/limits.conf.j2",
+            "data/templates/nslcd.conf.j2",
+            "data/templates/pam_limits.j2",
+            "data/templates/pam_radius_auth.conf.j2",
+            "data/templates/radius_nss.conf.j2",
+            "data/templates/tacplus_nss.conf.j2",
+        ],
+        "/etc/dbus-1/system.d:*:0644": ["data/org.sonic.hostservice.conf"],
+    },
+    description = "SONiC host services data",
+    maintainer = "Sonic <sonic@microsoft.com>",
+    package = "sonic-host-services-data",
+    priority = "optional",
+    section = "misc",
+    version = "1.0-1",
 )
