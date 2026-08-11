@@ -1,0 +1,34 @@
+# Bazel-only manifest: feeds the aspect_rules_py uv extension (MODULE.bazel)
+# with the pytest test deps. Does NOT drive the wheel build (py_wheel mirrors
+# setup.py; Make keeps using setup.py).
+#
+# Make-side equivalents: setup.py tests_require (parameterized, pytest,
+# pyfakefs, deepdiff, psutil) + the pure-Python install_requires (Jinja2).
+# The C-extension install_requires (dbus-python, systemd-python, PyGObject,
+# pycairo) are NOT here: PyPI ships them sdist-only and the hermetic sandbox
+# has no meson/dev headers to build them, so they come from apt (see
+# BUILD.bazel apt_tree), exactly as system-health does for dbus/gi.
+[project]
+name = "sonic-host-services"
+version = "1.0"
+requires-python = ">=3.13"
+dependencies = [
+    "pytest",
+    "mock",
+    "parameterized",
+    "pyfakefs",
+    "deepdiff",
+    "psutil",
+    "jinja2",
+    "pyyaml",
+    "natsort",
+    "redis",
+    "docker",
+    "paramiko",
+    "requests",
+    # PEP517 frontend/backend for the extension's sdist_build repos; must be
+    # [project] dependencies so the hub emits their aliases, same pattern as
+    # src/sonic-py-common.
+    "build",
+    "setuptools",
+]

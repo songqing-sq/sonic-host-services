@@ -231,3 +231,125 @@ sonic_deb(
     # sonic-host-services-rs-dbgsym.
     gen_dbg = True,
 )
+
+# =============================================================================
+# Unit tests. Bazel equivalent of the Make-side test step in slave.mk's
+# SONIC_PYTHON_WHEELS recipe (pip install ".[testing]" + python3 -m pytest).
+#
+# Tests load the daemon scripts by path (load_source of host_modules/*.py and
+# scripts/*), so both travel as data. The daemons import dbus/gi/systemd, which
+# come from apt (sdist-only on PyPI); apt_tree stages them and the test env
+# points PYTHONPATH/LD_LIBRARY_PATH/GI_TYPELIB_PATH at the trees. glibc is NOT
+# staged (py_test runs under the host interpreter).
+# =============================================================================
+load("@sonic_build_infra//apt:apt_tree.bzl", "apt_tree")
+load("@sonic_build_infra//python:pytest_test.bzl", "sonic_py_pytest_test")
+
+apt_tree(
+    name = "apt_py",
+    strip = "usr/lib/python3/dist-packages",
+    tars = [
+        "@host_services_apt//python3-dbus:data",
+        "@host_services_apt//python3-gi:data",
+        "@host_services_apt//python3-systemd:data",
+    ],
+)
+
+apt_tree(
+    name = "apt_lib",
+    strip = "usr/lib/x86_64-linux-gnu",
+    tars = [
+        "@host_services_apt//gir1.2-glib-2.0:data",
+        "@host_services_apt//libdbus-1-3:data",
+        "@host_services_apt//libffi8:data",
+        "@host_services_apt//libgirepository-1.0-1:data",
+        "@host_services_apt//libglib2.0-0t64:data",
+        "@host_services_apt//libsystemd0:data",
+    ],
+)
+
+py_library(
+    name = "pytest_lib",
+    testonly = True,
+    srcs = glob(["tests/**/*.py"]),
+    data = _SCRIPTS + glob(
+        ["tests/**"],
+        exclude = ["tests/**/*.py"],
+    ) + [
+        ":apt_py",
+        ":apt_lib",
+        # SonicDBConfig otherwise throws on its hardcoded absolute
+        # /var/run/redis/sonic-db/database_config.json; the pytest shim
+        # initialises it from SONIC_DB_CONFIG_FILE (set in env below). No live
+        # redis -- the suites mock the DB via tests/common/mock_configdb.py.
+        "@sonic-swss-common//:common/database_config.json",
+    ],
+    imports = ["."],
+    deps = [
+        ":sources",
+        "@sonic-py-common//:sources",
+        "@sonic-platform-common//:sources",
+        "@sonic-swss-common//pybind:swsscommon",
+        "@host_services_pip//deepdiff",
+        "@host_services_pip//jinja2",
+        "@host_services_pip//mock",
+        "@host_services_pip//parameterized",
+        "@host_services_pip//psutil",
+        "@host_services_pip//pyfakefs",
+        "@host_services_pip//pytest",
+        "@host_services_pip//pyyaml",
+        "@host_services_pip//natsort",
+        "@host_services_pip//redis",
+        "@host_services_pip//docker",
+        "@host_services_pip//paramiko",
+        "@host_services_pip//requests",
+    ],
+)
+
+# Excluded pending follow-up (26 of 44 wired suites pass; see
+# test_docs/module_log/sonic-host-services_module_log.md):
+#   * 10 need sonic-utilities modules (sonic_installer / utilities_common) --
+#     cross-module, will wire once sonic-utilities is migrated;
+#   * 3 caclmgrd suites open a live redis (no python-side redis hook yet, the
+#     capability the cc runner has via setup hooks);
+#   * caclmgrd_test / _chassis_midplane seed MockConfigDb.CONFIG_DB through a
+#     path that leaves it None here -- test-setup investigation;
+#   * caclmgrd_soc_rules, host_modules/file_test, host_modules/reboot_test --
+#     misc (reboot imports a host_modules.reboot module that is not present).
+_EXCLUDED_TESTS = [
+    "tests/caclmgrd/caclmgrd_chassis_midplane_test.py",
+    "tests/caclmgrd/caclmgrd_dhcp_test.py",
+    "tests/caclmgrd/caclmgrd_generate_allow_internal_docker_ip_traffic_test.py",
+    "tests/caclmgrd/caclmgrd_namespace_docker_ip_test.py",
+    "tests/caclmgrd/caclmgrd_soc_rules_test.py",
+    "tests/caclmgrd/caclmgrd_test.py",
+    "tests/gnoi_shutdown_daemon_test.py",
+    "tests/hostcfgd/hostcfgd_fips_test.py",
+    "tests/hostcfgd/hostcfgd_ldap_test.py",
+    "tests/hostcfgd/hostcfgd_logging_test.py",
+    "tests/hostcfgd/hostcfgd_passwh_test.py",
+    "tests/hostcfgd/hostcfgd_radius_test.py",
+    "tests/hostcfgd/hostcfgd_rsyslog_test.py",
+    "tests/hostcfgd/hostcfgd_ssh_server_test.py",
+    "tests/hostcfgd/hostcfgd_tacacs_test.py",
+    "tests/hostcfgd/hostcfgd_test.py",
+    "tests/host_modules/file_test.py",
+    "tests/host_modules/reboot_test.py",
+]
+
+[sonic_py_pytest_test(
+    name = f[len("tests/"):-len(".py")].replace("/", "_"),
+    test_file = f,
+    env = {
+        "PYTHONPATH": "../sonic-host-services+/apt_py",
+        "LD_LIBRARY_PATH": "../sonic-host-services+/apt_lib",
+        "GI_TYPELIB_PATH": "../sonic-host-services+/apt_lib/girepository-1.0",
+        # Runfiles-root-relative (the shim joins it with TEST_SRCDIR).
+        "SONIC_DB_CONFIG_FILE": "sonic-swss-common+/common/database_config.json",
+    },
+    venv = "sonic-host-services",
+    deps = [":pytest_lib"],
+) for f in glob(
+    ["tests/**/*_test.py"],
+    exclude = _EXCLUDED_TESTS,
+)]
