@@ -22,6 +22,8 @@ bazel_dep(name = "sonic-swss-common", version = "1.0.0")
 # sonic_platform_base (from sonic-platform-common).
 bazel_dep(name = "sonic-py-common", version = "1.0")
 bazel_dep(name = "sonic-platform-common", version = "1.0")
+# hostcfgd/gnoi_shutdown suites import sonic_installer and utilities_common.
+bazel_dep(name = "sonic-utilities", version = "1.2")
 bazel_dep(name = "rules_distroless", version = "0.0.0", repo_name = "rules_deb")
 
 # pytest test deps from a bazel-only uv manifest (see bazel/pyproject.toml).
@@ -44,6 +46,10 @@ apt.install(
         "python3-dbus:amd64",
         "python3-gi:amd64",
         "python3-systemd:amd64",
+        # M2Crypto is pulled in through sonic-utilities' sonic_installer; PyPI
+        # ships it sdist-only and building it needs swig, so take the distro
+        # build like the other C extensions here.
+        "python3-m2crypto:amd64",
         # .so / typelib closure for the above.
         "libdbus-1-3:amd64",
         "libglib2.0-0t64:amd64",

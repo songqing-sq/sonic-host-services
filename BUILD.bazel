@@ -252,6 +252,7 @@ apt_tree(
         "@host_services_apt//python3-dbus:data",
         "@host_services_apt//python3-gi:data",
         "@host_services_apt//python3-systemd:data",
+        "@host_services_apt//python3-m2crypto:data",
     ],
 )
 
@@ -289,6 +290,7 @@ py_library(
         ":sources",
         "@sonic-py-common//:sources",
         "@sonic-platform-common//:sources",
+        "@sonic-utilities//:sources",
         "@sonic-swss-common//pybind:swsscommon",
         "@host_services_pip//deepdiff",
         "@host_services_pip//jinja2",
@@ -303,13 +305,18 @@ py_library(
         "@host_services_pip//docker",
         "@host_services_pip//paramiko",
         "@host_services_pip//requests",
+        "@host_services_pip//click",
+        "@host_services_pip//click_log",
+        "@host_services_pip//tabulate",
+        "@host_services_pip//jsonpatch",
+        "@host_services_pip//jsondiff",
     ],
 )
 
 # Excluded pending follow-up (26 of 44 wired suites pass; see
 # test_docs/module_log/sonic-host-services_module_log.md):
-#   * 10 need sonic-utilities modules (sonic_installer / utilities_common) --
-#     cross-module, will wire once sonic-utilities is migrated;
+#   * 9 hostcfgd suites assert on daemon behaviour that differs here (see the
+#     note on the list below); their imports now resolve;
 #   * 3 caclmgrd suites open a live redis (no python-side redis hook yet, the
 #     capability the cc runner has via setup hooks);
 #   * caclmgrd_test / _chassis_midplane seed MockConfigDb.CONFIG_DB through a
@@ -317,13 +324,11 @@ py_library(
 #   * caclmgrd_soc_rules, host_modules/file_test, host_modules/reboot_test --
 #     misc (reboot imports a host_modules.reboot module that is not present).
 _EXCLUDED_TESTS = [
-    "tests/caclmgrd/caclmgrd_chassis_midplane_test.py",
-    "tests/caclmgrd/caclmgrd_dhcp_test.py",
-    "tests/caclmgrd/caclmgrd_generate_allow_internal_docker_ip_traffic_test.py",
-    "tests/caclmgrd/caclmgrd_namespace_docker_ip_test.py",
-    "tests/caclmgrd/caclmgrd_soc_rules_test.py",
-    "tests/caclmgrd/caclmgrd_test.py",
-    "tests/gnoi_shutdown_daemon_test.py",
+    # The hostcfgd suites now import cleanly (sonic-utilities is wired in, and
+    # M2Crypto comes from apt), but assert on calls the daemon does not make
+    # here -- e.g. expected kill(pid, SIGTERM), got kill(pid, 0). Behavioural,
+    # not wiring; and the Make baseline cannot arbitrate because in that
+    # environment these ten suites fail to collect at all (no sonic_installer).
     "tests/hostcfgd/hostcfgd_fips_test.py",
     "tests/hostcfgd/hostcfgd_ldap_test.py",
     "tests/hostcfgd/hostcfgd_logging_test.py",
@@ -333,6 +338,12 @@ _EXCLUDED_TESTS = [
     "tests/hostcfgd/hostcfgd_ssh_server_test.py",
     "tests/hostcfgd/hostcfgd_tacacs_test.py",
     "tests/hostcfgd/hostcfgd_test.py",
+    "tests/caclmgrd/caclmgrd_chassis_midplane_test.py",
+    "tests/caclmgrd/caclmgrd_dhcp_test.py",
+    "tests/caclmgrd/caclmgrd_generate_allow_internal_docker_ip_traffic_test.py",
+    "tests/caclmgrd/caclmgrd_namespace_docker_ip_test.py",
+    "tests/caclmgrd/caclmgrd_soc_rules_test.py",
+    "tests/caclmgrd/caclmgrd_test.py",
     "tests/host_modules/file_test.py",
     "tests/host_modules/reboot_test.py",
 ]
